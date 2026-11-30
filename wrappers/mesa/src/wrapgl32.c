@@ -131,7 +131,7 @@ static char rendstr[128];
 static char vernstr[80];
 static char extnstr[3*PAGE_SIZE];
 static char glslstr[48];
-static char *logpname;
+static char *logpname, *LogAffinity;
 static struct {
     vtxarry_t Color, EdgeFlag, Index, Normal, TexCoord[MAX_TEXUNIT], Vertex,
               SecondaryColor, FogCoord, Weight, GenAttrib[2];
@@ -468,7 +468,7 @@ struct mglOptions {
     int vsyncOff;
     int xstrYear;
 };
-static int swapCur, swapFps, texClampFix;
+static int alphaCur, swapCur, swapFps, texClampFix;
 static int parse_value(const char *str, const char *tok, int *val)
 {
     int ret = (memcmp(str, tok, strlen(tok)))? 0:1;
@@ -479,9 +479,15 @@ static int parse_value(const char *str, const char *tok, int *val)
 static int display_device_supported(void)
 {
     DISPLAY_DEVICE dd = { .cb = sizeof(DISPLAY_DEVICE) };
-    const char vidstr[] = "QEMU Bochs";
-    return (EnumDisplayDevices(NULL, 0, &dd, 0) &&
-        !memcmp(dd.DeviceString, vidstr, strlen(vidstr)))? 1:0;
+    const char *vidstr[2] = { "QEMU Bochs", "Red Hat VirtIO" };
+    int ret = 0;
+    if (EnumDisplayDevices(NULL, 0, &dd, 0)) {
+        if (!memcmp(dd.DeviceString, vidstr[0], strlen(vidstr[0])))
+            ret = 1;
+        if (!memcmp(dd.DeviceString, vidstr[1], strlen(vidstr[1])))
+            ret = 1;
+    }
+    return ret;
 }
 static int ctx0_quirks(void)
 {
@@ -530,6 +536,8 @@ static void parse_options(struct mglOptions *opt)
             opt->xstrYear = (i == 1)? v:opt->xstrYear;
             i = parse_value(line, "ConformantTexClampOff,", &v);
             texClampFix = ((i == 1) && v)? 1:texClampFix;
+            i = parse_value(line, "CursorAlphaOff,", &v);
+            alphaCur = ((i == 1) && v)? 1:alphaCur;
             i = parse_value(line, "CursorSyncOff,", &v);
             swapCur = ((i == 1) && v)? 0:swapCur;
             i = parse_value(line, "FpsLimit,", &v);
@@ -16671,7 +16679,7 @@ static uint32_t PT_CALL wglGetExtensionsStringARB(uint32_t arg0)
     };
     WGL_FUNCP("wglGetExtensionsStringARB");
     ptm[0xFDC >> 2] = MESAGL_MAGIC;
-    strncpy((char *)wstrtbl[0], (char *)&mfifo[(MGLSHM_SIZE - PAGE_SIZE) >> 2], PAGE_SIZE);
+    strncpy((char *)wstrtbl[0], (char *)&mfifo[(MGLSHM_SIZE - PAGE_SIZE) >> 2], PAGE_SIZE - 1);
     fltrxstr(wstrtbl[0], PAGE_SIZE - 1, "+WGL_");
     //DPRINTF("GetExtensionsStringARB %s", wstrtbl[0]);
     return (uint32_t)wstrtbl[0];
@@ -17010,6 +17018,7 @@ wglSetDeviceCursor3DFX(HCURSOR hCursor)
 #define ALPHA_MASK 0xFF000000U
                 for (h = 0; h < (pbmi->bmiHeader.biSizeImage >> 2); h++)
                     if (data[h] & ALPHA_MASK) break;
+                h = (alphaCur)? 0:h;
 #define COLOR_MASK 0x00FFFFFFU
                 for (i = 0; h == (pbmi->bmiHeader.biSizeImage >> 2) && i < h; i++)
                     data[i] = (data[i] && (data[i] ^ COLOR_MASK))?
@@ -17470,6 +17479,11 @@ wglSetPixelFormat(HDC hdc, int format, const PIXELFORMATDESCRIPTOR *ppfd)
     HookTimeGetTime(ret);
     if (!hdc && !format)
         return 0;
+    if (LogAffinity) {
+        OHST_DMESG("..affinity Thread(%s)", LogAffinity);
+        free(LogAffinity);
+        LogAffinity = 0;
+    }
     if (currGLRC) {
         mglMakeCurrent(0, 0);
         mglDeleteContext(MESAGL_MAGIC);
@@ -17492,19 +17506,31 @@ wgdSetPixelFormat(HDC hdc, int format, const PIXELFORMATDESCRIPTOR *ppfd)
 static void mglSetAffinity(void)
 {
     const char *ThreadAffinity[] = {
+        "CrySystem", "Engine",
         "Unigine_x86",
-        0,
+        0, "safe",
     };
-    int i;
+    int i, v;
+    FILE *f = opt_fopen();
+    if (f) {
+        char str[MAX_XSTR];
+        while (fgets(str, MAX_XSTR, f));
+        fclose(f);
+        i = parse_value(str, "ThreadAffinity,", &v);
+        v = (i == 0)? i:v;
+    }
     for (i = 0; ThreadAffinity[i]; i++) {
         if (GetModuleHandle(ThreadAffinity[i]))
             break;
     }
+    i += (ThreadAffinity[i] == 0 && v == 1)? 1:0;
     DWORD affinityMask[2];
     GetProcessAffinityMask(GetCurrentProcess(), &affinityMask[0], &affinityMask[1]);
-    if (ThreadAffinity[i])
+    if (ThreadAffinity[i]) {
+        LogAffinity = strdup( ThreadAffinity[i] );
         SetThreadAffinityMask(GetCurrentThread(), (1 << ((GetCurrentThreadId() >> 2) &
                         ((sizeof(DWORD) << 3) - __builtin_clz(affinityMask[0]) - 1))));
+    }
     else
         SetProcessAffinityMask(GetCurrentProcess(), (1 << ((GetCurrentProcessId() >> 2) &
                         ((sizeof(DWORD) << 3) - __builtin_clz(affinityMask[0]) - 1))));
@@ -17582,7 +17608,7 @@ BOOL APIENTRY DllMain( HINSTANCE hModule,
     DRVFUNC drv;
     osInfo.dwOSVersionInfoSize = sizeof(OSVERSIONINFO);
     GetVersionEx(&osInfo);
-    HookPatchfxCompat(osInfo.dwPlatformId);
+    HookPatchfxCompat(&osInfo);
     if (osInfo.dwPlatformId == VER_PLATFORM_WIN32_NT) {
         mglSetAffinity();
         kmdDrvInit(&drv);

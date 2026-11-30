@@ -21,10 +21,12 @@ static struct E_PATCH fforce_exe[] = {
     PATCH_D(0x367d4, "\x38\xE0"),
     E_PATCH_END()
 };
-static struct E_PATCH engrel_blit[] = {
-    PATCH_D(0xbf0a8, "\x00"),
-    E_PATCH_END()
-};
+/* Prefer upstream Wine fix in MR!10992
+ *static struct E_PATCH engrel_blit[] = {
+ *    PATCH_D(0xbf0a8, "\x00"),
+ *    E_PATCH_END()
+ *};
+ */
 static struct E_PATCH engrel_cursor[] = {
     PATCH_D(0x1805a, "\x38\xC4"),
     E_PATCH_END()
@@ -118,6 +120,10 @@ static struct E_PATCH sonicr_exe[] = {
     PATCH_D(0x801d7, "\xF7\xF9\xF7\xEB"),
     E_PATCH_END()
 };
+static struct E_PATCH sin1_03exe[] = {
+    PATCH_D(0x02606, "\x48"),
+    E_PATCH_END()
+};
 static COMPATFX fxCompatTbl[] = {
     /* Rage Expendable Retailed & G400 EMBM */
     { "go.exe", "330113cfeb00ae4de299f041fb5714ba", HP_ANYO, go_g400_3 },
@@ -132,8 +138,8 @@ static COMPATFX fxCompatTbl[] = {
     /* Fighting Force */
     { "fforce.exe", "81ee5e035d23e130430f31723cecaf64", HP_2KXP, fforce_exe },
     /* Warhammer: Dark Omen */
-    { "engrel.exe", "8dc25757be926088167cb1663b7c7b76", HP_ANYO, engrel_blit },
-    { "engrel.exe", "1a0b17352c8fee8c62732ef4f7aae95f", HP_2KXP, engrel_cursor },
+    /*{ "engrel.exe", "8dc25757be926088167cb1663b7c7b76", HP_ANYO, engrel_blit },*/
+    { "engrel.exe", "1a0b17352c8fee8c62732ef4f7aae95f", HP_ANYO, engrel_cursor },
     /* Requiem Demo D3D */
     { "reqdemo_d3d.exe", "2ee1cf9120c4f13eef06da62600b0c23", HP_ANYO, req_demo },
     /* Requiem D3D 1.2 */
@@ -165,16 +171,31 @@ static COMPATFX fxCompatTbl[] = {
     { "motor.exe", "580e38ba69420a0d44469b92d509b093", HP_ANYO, mhead_exe },
     /* Sonic R SEGA 1998 */
     { "sonicr.exe", "ac3ccb986cb31d277afa0f2a43109e32", HP_ANYO, sonicr_exe },
+    /* SiN 1.03 */
+    { "sin.exe", "e2c15236058db8aa054263832acb8bad", HP_ANYO, sin1_03exe },
     E_PATCH_END()
 };
    
 const char *basename(const char *name);
 const char *md5page(const char *msg);
-const int fxCompatPlatformId(const int id)
+static void *fxCompatOsVersion(const void *in)
 {
-    static int PlatformId;
-    PlatformId = (id)? id:PlatformId;
-    return PlatformId;
+    static FXINFOW winnt;
+
+    const OSVERSIONINFO *os = (const OSVERSIONINFO *)in;
+    if (os) {
+        winnt.platformId = os->dwPlatformId;
+        winnt.version = (os->dwMajorVersion << 8) | os->dwMinorVersion;
+    }
+    return (void *)&winnt;
+}
+const int fxCompatWinnt(void)
+{
+    return ((const PFXINFOW)fxCompatOsVersion(0))->version;
+}
+const int fxCompatPlatformId(void)
+{
+    return ((const PFXINFOW)fxCompatOsVersion(0))->platformId;
 }
 const PCOMPATFX fxCompatTblPtr(void)
 {
@@ -185,10 +206,11 @@ const PCOMPATFX fxCompatTblPtr(void)
     }
     return 0;
 }
-void HookPatchfxCompat(const DWORD hpMask)
+void HookPatchfxCompat(const OSVERSIONINFO *osInfo)
 {
     TCHAR modName[MAX_PATH];
-    fxCompatPlatformId(hpMask);
+    const DWORD hpMask = osInfo->dwPlatformId;
+    fxCompatOsVersion(osInfo);
     if (GetModuleFileName(NULL, modName, MAX_PATH) < MAX_PATH) {
         int i = 0, j;
         while (fxCompatTbl[i].modName) {

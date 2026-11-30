@@ -81,9 +81,9 @@ $(TOOLSIN):
 
 ifndef SOFTGPU
 stamp.o:
-	@git rev-parse --short HEAD | sed "s/\(.*\)/const\ char\ rev_\[\]\ =\ \"\1\-\";/" > /tmp/$(@:o=c)
-	@echo -n "  REV $@"; cat /tmp/$(@:o=c) | sed "s/.*rev_\[\]\ =//;s/;//"
-	@$(CC) -c -o $@ /tmp/$(@:o=c)
+	@git rev-parse --short HEAD | sed "s/\(.*\)/const\ char\ rev_\[\]\ =\ \"\1\-\";/" >$(@:o=c)
+	@echo -n "  REV $@"; cat $(@:o=c) | sed "s/.*rev_\[\]\ =//;s/;//"
+	@$(CC) -c -o $@ $(@:o=c)
 
 else
 stamp.o:
@@ -106,7 +106,7 @@ fxlib:
 	@$(CC) $(CFLAGS) -c -o $@ $<
 
 clean:
-	@rm -f *.o *.def *.res
+	@rm -f stamp.c *.o *.def *.res
 	@if [ -f $(TARGET) ]; then \
 	    $(STRIP) --strip-unneeded $(TARGET); \
 	    sh -c 'ls -l $(TARGET)'; \

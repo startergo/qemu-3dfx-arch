@@ -69,7 +69,7 @@ diff -Nru ../orig/qemu-8.2.1/ui/egl-helpers.c ./ui/egl-helpers.c
      }
 +#else
 +    return "Unknown error";
-+#endif //CONFIG_EGL
++#endif /* CONFIG_EGL */
  }
 
  static void egl_fb_delete_texture(egl_fb *fb)
@@ -82,12 +82,12 @@ diff -Nru ../orig/qemu-8.2.1/ui/egl-helpers.c ./ui/egl-helpers.c
  EGLSurface qemu_egl_init_surface_x11(EGLContext ectx, EGLNativeWindowType win)
  {
      EGLSurface esurface;
-@@ -661,3 +667,5 @@
-     display_opengl = 1;
-     return true;
+@@ -752,3 +758,5 @@
+         qemu_egl_display = NULL;
+     }
  }
 +
-+#endif //#ifdef CONFIG_EGL
++#endif /* CONFIG_EGL */
 diff -Nru ../orig/qemu-8.2.1/ui/meson.build ./ui/meson.build
 --- ../orig/qemu-8.2.1/ui/meson.build
 +++ ./ui/meson.build

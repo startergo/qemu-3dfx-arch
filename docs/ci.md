@@ -73,6 +73,18 @@ prerelease tag `nightly-qemu-11.0.0`.
 |---|---|---|---|---|
 | UCRT64-Windows | `windows-2022` | unchanged: MSYS2 `msystem: UCRT64`, the same 76 names | unchanged: QEMU v11.0.0, host openglide | unchanged: `bin-windows-ucrt64-qemu-11.0.0-artifact` = `./install_dir` |
 | Wrappers | `ubuntu-latest`, container `ubuntu:24.04` pinned by digest | apt `git ca-certificates`; then the 19 names of `.github/scripts/wrappers-apt-packages.txt` | the same wrappers, by `bash .github/scripts/build_wrappers_linux.sh` | unchanged name and path: `wrappers-artifact` = `./wrappers` |
+
+Both container jobs set `defaults.run.shell: bash` (a container job's `run:` steps run with `sh -e {0}`
+when the job sets none, and the steps start with `set -euxo pipefail`) and have one step more than the
+others: "Trust the workspace for git" (`git config --global --add safe.directory "$GITHUB_WORKSPACE"`,
+then `git rev-parse --short HEAD`, which fails the step if git still refuses the repository). It comes
+after the checkout because the checkout belongs to the runner's user while the container's steps run as
+root; without it git refuses the repository and the `git rev-parse` stamps of the Makefiles come out
+empty. The steps of Wrappers, in order: Checkout repo; Trust the workspace for git; Install the
+toolchain (two `apt-get install` lines); Build the wrappers; Uploading build. The canary job
+(`ubuntu-latest`, container `ubuntu:latest`, the same installs, build and steps, artifact
+`wrappers-artifact-canary` = `./wrappers`) is described under the table.
+
 | Wrappers-canary | `ubuntu-latest`, container `ubuntu:latest` | the same | the same | `wrappers-artifact-canary` = `./wrappers` |
 | Release | `ubuntu-latest` | - | 2 zips from the 2 artifacts | release `nightly-qemu-11.0.0` |
 
@@ -122,13 +134,16 @@ reaches its build. Dispatching the unchanged workflow is what runs 46427349380 (
 with the same deprecation warnings. The `target not found` lines are quoted from the log of
 46427349380; the log of 46434026717 available here is the run summary, without step output.
 
-**Green: the Wrappers job's own steps, replayed in the workflow's container.** The job text is
-read with a YAML parser (PyYAML) and every `run:` step is executed as GitHub does (`bash -e
-<file>`, the default shell of a Linux `run:` step, in the checkout directory), in order, inside
-the image the workflow names, `ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b`
+**Green: the Wrappers job's own steps, replayed in the workflow's container, as the runner runs them.**
+The job text is read with a YAML parser (PyYAML) and every `run:` step is executed with the shell the
+workflow gives it (`defaults.run.shell` of the job: `bash -e {0}` since the job sets `shell: bash`,
+which it does because GitHub runs a container job's `run:` steps with `sh -e {0}` — dash, which has no
+`pipefail` — when the job sets none), in order, inside the
+image the workflow names, `ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b`
 (`Ubuntu 24.04.5 LTS`, `i686-w64-mingw32-gcc (GCC) 13-win32`,
 `GNU ld (GNU Binutils) 2.41.90.20240122`, `autoconf (GNU Autoconf) 2.71`,
-`automake (GNU automake) 1.16.5`, `xorriso 1.5.6`). Two steps are substituted, and nothing else:
+`automake (GNU automake) 1.16.5`, `xorriso 1.5.6`), as root on a checkout that belongs to another
+uid (uid 1001), as in a container job. Two steps are substituted, and nothing else:
 `actions/checkout@v4` (`submodules: recursive`) by a read-only copy of the working tree, then a
 local snapshot commit (so the hashes in `__REV__` and in the ISO volume id are local ones);
 `actions/upload-artifact@v4` (`path: ./wrappers`) by an md5 list of exactly that path and a copy
@@ -143,7 +158,9 @@ of the tree. The container receives only what the job's own steps install.
 The harness and the step files are not part of the repository; the commands it runs are the
 workflow's, unchanged.
 
-**Result.** Two replays of the final job text (workflow md5 `30871ebf876dab2d4d1837b8e4350549`), on two
+**Result.** Two replays of the job text after the first commit of this branch (workflow md5
+`30871ebf876dab2d4d1837b8e4350549` at 2de6d95; run with `bash -e`, as the repository's owner: the replay
+as it was written before the two CI failures below), on two
 revisions of the `wrappers/extra` submodule:
 
 | run | `wrappers/extra` at | start (UTC) | `ALL DONE` (UTC) | files in `./wrappers` | PE files checked |
@@ -177,8 +194,32 @@ the published ones, and the same exported names: 7 DLLs, 6,343 names, 0 present 
 (7584 bytes) and `fxptl.sys` (3836 bytes). The three DOS binaries have the same size and differ in
 25, 25 and 17 bytes (`glide2x.dxe`, `glide3x.dxe`, `glide2x.ovl`; published against G1).
 
-**Not reproduced here.** The local runs substitute `actions/checkout` and `actions/upload-artifact`,
-and they run on a Docker daemon, not on a GitHub runner.
+**The first push of this branch failed twice, in the new job.** The replays above ran each step with
+`bash -e` and as the owner of the checkout; GitHub's runner does neither for a container job. Both
+faults are fixed in this branch (`eb94f8c`, `53bbddd`), and both are reproduced offline below by a
+second harness (`.agent/wl/job_wrappers_ci.sh`, not part of the repository) that runs the steps the
+way the runner does: with the shell the workflow gives the job (`sh -e {0}` when the job sets none,
+`bash -e {0}` with `defaults.run.shell: bash`), as root, on a checkout that belongs to uid 1001, in
+the same pinned image.
+
+| run | job text at | step shell | result |
+|---|---|---|---|
+| CI 46509752842 | 2de6d95 | `sh -e {0}` | Wrappers stops at its first step: `set: Illegal option -o pipefail` |
+| R1 (offline) | 2de6d95 | `sh -e` | `00_install-git.run: 1: set: Illegal option -o pipefail`, exit 2 |
+| CI 46510345760 | eb94f8c | `bash -e {0}` | Open Watcom stops at `szgrdata.h(15): "Symbol '__REV__' has not been declared"` |
+| H1 (offline) | eb94f8c | `bash -e` | exit 1: `fatal: detected dubious ownership in repository at '/work'` (19 lines), the Makefiles' stamp empty (`-D__REV__=""`), then `szgrdata.h(15): Error! E1011: Symbol '__REV__' has not been declared` |
+| H2 (offline) | 44ffd54 (the job text of 53bbddd) | `bash -e` | exit 0: `ALL DONE 2026-11-30 21:02:52 UTC`, job start 20:59:54 (2 min 58 s including the two apt steps), stamp `-D__REV__="84a0203-"` (the id of the harness's source snapshot, not a commit of this repository), 0 `dubious ownership` lines, 417 files, 13 PE files checked |
+
+The CI messages are quoted from the commit messages of `eb94f8c` and `53bbddd`; the logs of the two
+runs are not in the records available here. H2's artifact has the same 417 file names as G1; 39 of
+its md5s differ, all in files that carry a revision stamp or a timestamp (`glide.dll`,
+`glide2x.dll`, `glide3x.dll`, `instdrv.exe`, the `.ovl` and `.dxe` files, `config.log`,
+`wrappers.iso`, `commit.txt`), as between G1 and G2.
+
+**Not reproduced here.** The local runs still substitute `actions/checkout` and
+`actions/upload-artifact`, and they run on a Docker daemon, not on a GitHub runner: the checkout of
+the real action (a clone with submodules, owned by the runner's user, with `GITHUB_WORKSPACE` set by
+the runner) and the upload are what only a CI run exercises.
 
 
 ## Source changes outside the workflow
@@ -213,15 +254,21 @@ on `ubuntu-latest`, whose `dnf install` list (39 names, `mingw64-*`) resolved co
 repositories on 2026-11-30 17:06 UTC (offline check: `dnf` proposed the transaction; the image was not
 built).
 
-**Validation of the YAML.** With PyYAML 6.0.1, `build.yaml` parses and has the four jobs above. With
+**Validation of the YAML.** With PyYAML 6.0.1, `build.yaml` parses and has the four jobs above; run
+again on the final file (md5 `89be120bfb77d6588805211b6713a0a3`, 2026-11-30 21:05 UTC): same result. With
 actionlint 1.7.12, `build.yaml` and `docker-build.yaml` give no finding; `build-kht.yaml` gives three
 (`label "windows-2019" is unknown`, lines 14, 208 and 404). The three files of the base commit give the
-identical findings.
+identical findings. actionlint does not know that a container job's `run:` steps run under `sh`: it
+raised nothing on 2de6d95, where the first step of the job fails on the runner.
 
 ## What only the real CI can confirm
 
-1. That the `ubuntu-latest` runner starts the pinned container, and that the job can reach
-   `archive.ubuntu.com`, `github.com` and the hosts of the Watcom and DJGPP archives from there.
+1. What the two runs after the first push showed (known here only from the commit messages of eb94f8c
+   and 53bbddd; the job logs of runs 46509752842 and 46510345760 are not in `wt/_ref`): the container
+   started and the steps ran. Run 46509752842 stopped at the job's first step ("set: Illegal option
+   -o pipefail"); run 46510345760 got as far as the Open Watcom compile of `glide2x.ovl` ("Symbol
+   '__REV__' has not been declared"), which means the toolchain install had succeeded there. No green
+   run of this branch is on record yet.
 2. The runner image of the UCRT64 job: `windows-2022` is a pin, not a record of what the green run of
    2026-11-30 used.
 3. The duration of the Wrappers job on a CI runner (3 min 33 s and 3 min 35 s here, on 12 cores) and

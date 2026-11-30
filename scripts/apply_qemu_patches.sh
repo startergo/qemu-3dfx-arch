@@ -149,8 +149,19 @@ if [[ $with_qemu_exp -eq 1 ]]; then
 fi
 
 echo "Applying virgil3d patches"
-patch -p0 -i "$repo_root/virgil3d/0001-Virgil3D-with-SDL2-OpenGL.patch"
-patch -p0 -i "$repo_root/virgil3d/0002-Virgil3D-macOS-GLSL-version.patch"
+# virgil3d/0001 targets qemu-next since qemu-3dfx-arch 2ca8cdd: on QEMU 11.0.0 its last hunk (the
+# closing #endif of ui/egl-helpers.c) applies only with GNU patch's offset and fuzz search (as on
+# the Windows build); Apple's patch stops at "No such line 822" and rejects it.
+GNU_PATCH="$(command -v gpatch || true)"
+if [ -z "$GNU_PATCH" ] && patch --version 2>/dev/null | grep -q 'GNU patch'; then
+    GNU_PATCH="$(command -v patch)"
+fi
+if [ -z "$GNU_PATCH" ]; then
+    echo "GNU patch is required for the virgil3d patches (brew install gpatch)" >&2
+    exit 1
+fi
+"$GNU_PATCH" -p0 -i "$repo_root/virgil3d/0001-Virgil3D-with-SDL2-OpenGL.patch"
+"$GNU_PATCH" -p0 -i "$repo_root/virgil3d/0002-Virgil3D-macOS-GLSL-version.patch"
 
 echo "Signing commit id to source tree"
 bash "$repo_root/scripts/sign_commit" -git="$repo_root"

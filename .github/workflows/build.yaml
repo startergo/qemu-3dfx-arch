@@ -226,6 +226,10 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    defaults:
+      run:
+        # Container steps default to `sh -e` (dash), which has no `-o pipefail`.
+        shell: bash
     steps:
     # git first: the checkout with recursive submodules needs it inside the container; the package
     # list is read from the repository, so the toolchain step follows the checkout. With
@@ -265,6 +269,10 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ubuntu:latest
+    defaults:
+      run:
+        # Container steps default to `sh -e` (dash), which has no `-o pipefail`.
+        shell: bash
     steps:
     # git first: the checkout with recursive submodules needs it inside the container; the package
     # list is read from the repository, so the toolchain step follows the checkout. With

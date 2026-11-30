@@ -4,7 +4,7 @@ CROSS?=
 VER?=
 CC=$(CROSS)gcc$(VER)
 RC=$(CROSS)windres
-STRIP=strip
+STRIP=$(CROSS)strip
 CFLAGS=-march=x86-64-v2 -mtune=generic -mfpmath=sse -msse2 -O3 -mcrc32
 CFLAGS+=-pipe -I$(QEMU_SRC_DIR)/hw/mesa -I$(FXLIB) -Wall -Werror -fomit-frame-pointer
 LDFLAGS=-static-libgcc
@@ -20,7 +20,8 @@ wglgears.res: wglgears.rc
 
 wglgears.exe: wglgears.c wglgears.res
 	@echo "  LD  $@"
-	@$(CC) $(CFLAGS) -s -o $@ wglgears.c wglgears.res $(LDFLAGS) -lgdi32 -lopengl32
+	@$(CC) $(CFLAGS) -o $@ wglgears.c wglgears.res $(LDFLAGS) -lgdi32 -lopengl32
+	@$(STRIP) $@
 	@if [ -d ../$(OUTDIR) ]; then cp -v wglgears.exe ../$(OUTDIR); fi
 
 pbuffer.res: pbuffer.rc
@@ -30,7 +31,8 @@ pbuffer.res: pbuffer.rc
 
 pbuffer.exe: pbuffer.c pbuffer.res
 	@echo "  LD  $@"
-	@$(CC) $(CFLAGS) -s -o $@ pbuffer.c pbuffer.res $(LDFLAGS) -lwinmm -lgdi32 -lopengl32
+	@$(CC) $(CFLAGS) -o $@ pbuffer.c pbuffer.res $(LDFLAGS) -lwinmm -lgdi32 -lopengl32
+	@$(STRIP) $@
 	@if [ -d ../$(OUTDIR) ]; then cp -v pbuffer.exe ../$(OUTDIR); fi
 
 

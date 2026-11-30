@@ -1,0 +1,28 @@
+# Linux packages of the Wrappers job (.github/workflows/build.yaml, run inside the pinned
+# ubuntu:24.04 container). The workflow and the local reproduction install them alike:
+#   grep -vE "^[[:space:]]*(#|$)" .github/scripts/wrappers-apt-packages.txt | xargs apt-get install -y --no-install-recommends
+# (comment lines are removed before the install, see the workflow's "Install toolchain" step)
+# mingw-w64 i686 cross toolchain
+gcc-mingw-w64-i686
+g++-mingw-w64-i686
+binutils-mingw-w64-i686
+mingw-w64-tools
+# tools the wrapper makefiles use
+git
+make
+autoconf
+automake
+libtool-bin
+pkg-config
+xxd
+# wrapper disk
+xorriso
+dos2unix
+# downloads of the Watcom and DJGPP toolchains
+curl
+ca-certificates
+xz-utils
+unzip
+bzip2
+# runtime of the DJGPP binutils (libfl.so.2)
+libfl2

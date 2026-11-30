@@ -17510,7 +17510,7 @@ static void mglSetAffinity(void)
         "Unigine_x86",
         0, "safe",
     };
-    int i, v;
+    int i, v = 0;    /* read without an ini file: -Werror=maybe-uninitialized (gcc 13) */
     FILE *f = opt_fopen();
     if (f) {
         char str[MAX_XSTR];
